@@ -49,3 +49,39 @@ test('classifyCatType: empty tools → ghost', () => {
   assert.equal(classifyCatType({}), 'ghost');
   assert.equal(classifyCatType({ Read: 8, Grep: 3 }), 'detective');
 });
+
+test('one API message logged as several content-block lines counts once', () => {
+  const block = (type, output) => ({ sessionId: SID, type: 'assistant', requestId: 'req_1', timestamp: '2026-11-27T10:00:01.000Z',
+    message: { id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: output, cache_creation_input_tokens: 2000, cache_read_input_tokens: 50000 }, content: [{ type }] } });
+  const [s] = parseSessionLines(lines([
+    { sessionId: SID, type: 'user', timestamp: '2026-11-27T10:00:00.000Z', message: { content: 'hi' } },
+    block('thinking', 40), block('text', 120), block('tool_use', 120),
+  ]), 'proj');
+  assert.equal(s.output_tokens, 120);
+  assert.equal(s.cache_read_tokens, 50000);
+  assert.equal(s.total_tokens, 10 + 120 + 2000 + 50000);
+  assert.equal(s.estimated_cost_usd, parseFloat(((10 * 4 + 120 * 20 + 2000 * 5 + 50000 * 0.2) / 1e6).toFixed(6)));
+  assert.equal('message_ledger' in s, false);
+});
+
+test('a session mixing models prices each message at its own rate', () => {
+  const msg = (id, model, input) => ({ sessionId: SID, type: 'assistant', requestId: id, timestamp: '2026-11-27T10:00:01.000Z',
+    message: { id, model, usage: { input_tokens: input, output_tokens: 0 }, content: [] } });
+  const [s] = parseSessionLines(lines([msg('a', 'claude-opus-5-5', 1e6), msg('b', 'claude-haiku-4-5-20251001', 2e6), msg('c', '<synthetic>', 9e6)]), 'proj');
+  assert.equal(s.input_tokens, 3e6);
+  assert.equal(s.estimated_cost_usd, 4 + 2);
+  assert.equal(s.model, 'claude-haiku-4-5-20251001');
+  assert.deepEqual(s.models.sort(), ['claude-haiku-4-5-20251001', 'claude-opus-5-5']);
+  assert.equal(s.pricing_source, 'exact');
+});
+
+test('a message repeated in a resumed file is counted once across files', async () => {
+  const { dedupeClaudeMessages } = await import('../parse-session.mjs');
+  const one = { input_tokens: 100, output_tokens: 10, cache_creation_tokens: 0, cache_read_tokens: 0, total_tokens: 110, estimated_cost_usd: 0.1, started_at: '2026-11-01', message_ledger: [['m1:r1', 100, 10, 0, 0, 0.1, 0]] };
+  const two = { input_tokens: 150, output_tokens: 15, cache_creation_tokens: 0, cache_read_tokens: 0, total_tokens: 165, estimated_cost_usd: 0.15, started_at: '2026-11-02', message_ledger: [['m1:r1', 100, 10, 0, 0, 0.1, 0], ['m2:r2', 50, 5, 0, 0, 0.05, 0]] };
+  assert.equal(dedupeClaudeMessages([two, one]), 1);
+  assert.equal(one.total_tokens, 110);
+  assert.equal(two.total_tokens, 55);
+  assert.equal(two.estimated_cost_usd, 0.05);
+  assert.equal('message_ledger' in two, false);
+});

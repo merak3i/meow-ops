@@ -5,7 +5,7 @@
 
 import { writeFileSync, statSync, existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { parseClaudeFile }  from './parse-session.mjs';
+import { dedupeClaudeMessages, parseClaudeFile }  from './parse-session.mjs';
 import { scanCodexSessions }  from './parse-codex.mjs';
 import { scanCursorSessions, DEFAULT_CURSOR_PROJECTS_DIR } from './parse-cursor.mjs';
 import { enrichCursorSessions, emptyCursorUsageReport } from './cursor-admin-usage.mjs';
@@ -128,6 +128,8 @@ for (const { root, name: dir } of projectDirs) {
   }
 }
 
+const repeatedClaudeMessages = dedupeClaudeMessages(allSessions);
+if (repeatedClaudeMessages) console.log(`Counted ${repeatedClaudeMessages} repeated Claude message(s) once across files`);
 console.log(`Parsed ${fileCount} files (${errorCount} errors)`);
 console.log(`Found ${allSessions.length} total sessions`);
 

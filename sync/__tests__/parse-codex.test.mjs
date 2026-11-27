@@ -106,3 +106,29 @@ test('parser preserves a UTF-8 character split across read chunks', () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('a mid-session model switch keeps both models priced', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codex-switch-'));
+  const file = join(dir, 'rollout-2026-11-27T10-00-00-0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f.jsonl');
+  const ev = (ts, payload) => JSON.stringify({ timestamp: ts, type: 'event_msg', payload });
+  const usage = (input, cached, output) => ({ type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } });
+  writeFileSync(file, [
+    JSON.stringify({ timestamp: '2026-11-27T10:00:00Z', type: 'session_meta', payload: { id: 'x', cwd: '/w' } }),
+    JSON.stringify({ timestamp: '2026-11-27T10:00:01Z', type: 'turn_context', payload: { model: 'gpt-5.5' } }),
+    ev('2026-11-27T10:00:02Z', { type: 'user_message', message: 'hi' }),
+    ev('2026-11-27T10:00:03Z', usage(1_000_000, 0, 1_000_000)),
+    JSON.stringify({ timestamp: '2026-11-27T10:00:04Z', type: 'turn_context', payload: { model: 'gpt-6-luna' } }),
+    ev('2026-11-27T10:00:05Z', usage(3_000_000, 1_000_000, 2_000_000)),
+    ev('2026-11-27T10:00:06Z', { type: 'agent_message', message: 'ok' }),
+  ].join('\n') + '\n');
+  try {
+    const s = parseCodexFile(file);
+    // gpt-5.5: 1M input + 1M output = 5 + 30. luna: 1M fresh + 1M cached input, 1M output.
+    assert.equal(s.estimated_cost_usd, parseFloat((5 + 30 + 0.05 + 0.005 + 0.25).toFixed(6)));
+    assert.equal(s.pricing_source, 'exact');
+    assert.deepEqual(s.models.sort(), ['gpt-5.5', 'gpt-6-luna']);
+    assert.equal(s.input_tokens, 2_000_000);
+    assert.equal(s.cache_read_tokens, 1_000_000);
+    assert.equal(s.output_tokens, 2_000_000);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

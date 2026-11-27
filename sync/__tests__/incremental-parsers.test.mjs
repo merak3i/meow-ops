@@ -41,7 +41,9 @@ test('incremental Codex matches a full parse after cumulative tokens, duplicate 
   assert.deepEqual(incremental, parseCodexFile(file));
   assert.equal(incremental.total_tokens, 180);
   assert.equal(incremental.tools.exec_command, 1);
-  assert.equal(incremental.model, null);
+  // After a switch the session names its dominant model and lists both.
+  assert.equal(incremental.model, 'gpt-5');
+  assert.deepEqual(incremental.models, ['gpt-5', 'gpt-4o']);
 }));
 
 test('incremental Claude matches full aggregation and retains first-record hierarchy across appends', () => fixture(({ file, checkpointDir }) => {
@@ -52,6 +54,8 @@ test('incremental Claude matches full aggregation and retains first-record hiera
     { ...claudeRows[0], sessionId: 'two', parentUuid: 'ignored-later-parent', timestamp: '2026-10-01T00:03:00Z' },
   ]));
   const incremental = parseClaudeFile(file, 'example', { checkpointDir });
+  // The message ledger is internal (export-local strips it after cross-file dedupe).
+  for (const session of incremental) delete session.message_ledger;
   assert.deepEqual(incremental, parseSessionLines(readFileSync(file, 'utf8').trim().split('\n'), 'example'));
   assert.equal(incremental[0].total_tokens, 220);
   assert.equal(incremental[1].parent_session_id, 'parent');

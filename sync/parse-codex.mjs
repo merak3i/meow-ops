@@ -118,6 +118,12 @@ function toolNameFromResponseItem(payload) {
   return null;
 }
 
+function addUsage(a, b) {
+  const out = { ...(a || {}) };
+  for (const name of ['input_tokens', 'cached_input_tokens', 'output_tokens']) out[name] = (Number(out[name]) || 0) + (Number(b?.[name]) || 0);
+  return out;
+}
+
 function createCodexState(filePath) {
   const session = createSession({
     project: 'codex',
@@ -130,7 +136,7 @@ function createCodexState(filePath) {
 
   // Last non-null token_count info wins (cumulative totals at turn end).
   return {
-    session, lastTokenUsage: null, seenToolCalls: new Set(),
+    session, lastTokenUsage: null, usageByModel: {}, currentModel: null, carried: null, seenToolCalls: new Set(),
     responseUserMessages: 0, responseAssistantMessages: 0, observedModels: new Set(),
   };
 }
@@ -141,6 +147,7 @@ function consumeCodexEntry(state, entry) {
     const ts = entry.timestamp;
     if (entry.type === 'turn_context' && typeof entry.payload?.model === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}$/.test(entry.payload.model)) {
       observedModels.add(entry.payload.model);
+      state.currentModel = entry.payload.model;
     }
     if (ts) {
       if (!session.started_at || ts < session.started_at) session.started_at = ts;
@@ -170,7 +177,21 @@ function consumeCodexEntry(state, entry) {
         session.message_count++;
       }
       if (p.type === 'token_count' && p.info?.total_token_usage) {
-        state.lastTokenUsage = p.info.total_token_usage;
+        // Totals are cumulative. Attribute each increase to the model active
+        // for that turn, so a mid-session /model switch keeps both costs.
+        const total = p.info.total_token_usage;
+        const prev = state.lastTokenUsage;
+        const field = (usage, name) => Math.max(0, Number(usage?.[name]) || 0);
+        const restarted = prev && field(total, 'input_tokens') + field(total, 'output_tokens') < field(prev, 'input_tokens') + field(prev, 'output_tokens');
+        const delta = (name) => Math.max(0, field(total, name) - (prev && !restarted ? field(prev, name) : 0));
+        const key = state.currentModel || '';
+        const bucket = state.usageByModel[key] ?? { input: 0, cached: 0, output: 0 };
+        bucket.input += delta('input_tokens');
+        bucket.cached += delta('cached_input_tokens');
+        bucket.output += delta('output_tokens');
+        state.usageByModel[key] = bucket;
+        if (restarted) state.carried = addUsage(state.carried, prev);
+        state.lastTokenUsage = total;
       }
     }
 
@@ -212,33 +233,50 @@ function finishCodexState(state) {
   // out the cached subset (priced at the cheaper cache-read rate) and keeping
   // only the non-cached remainder as `input_tokens` avoids both double-counting
   // the total AND double-charging the cached tokens.
-  if (lastTokenUsage) {
-    const totalInput = Math.max(0, lastTokenUsage.input_tokens || 0);
-    const cached     = Math.max(0, lastTokenUsage.cached_input_tokens || 0);
+  const finalUsage = state.carried && lastTokenUsage ? addUsage(state.carried, lastTokenUsage) : lastTokenUsage;
+  if (finalUsage) {
+    const totalInput = Math.max(0, finalUsage.input_tokens || 0);
+    const cached     = Math.max(0, finalUsage.cached_input_tokens || 0);
     session.cache_read_tokens = Math.min(cached, totalInput);
     session.input_tokens      = totalInput - session.cache_read_tokens;
-    session.output_tokens     = Math.max(0, lastTokenUsage.output_tokens || 0);
+    session.output_tokens     = Math.max(0, finalUsage.output_tokens || 0);
     session.total_tokens      = session.input_tokens + session.output_tokens
       + session.cache_creation_tokens + session.cache_read_tokens;
   }
 
-  if (observedModels.size === 1) {
-    session.model = [...observedModels][0];
-  } else if (observedModels.size > 1) {
-    // Cumulative session tokens cannot all be assigned to one model after a switch.
-    session.model = null;
-  }
   session.project = projectFromCwd(session.cwd);
 
-  const priced = calculateCostDetailed(
-    session.model,
-    session.input_tokens,
-    session.output_tokens,
-    session.cache_creation_tokens,
-    session.cache_read_tokens,
-  );
-  session.estimated_cost_usd = priced.cost;
-  session.pricing_source = priced.pricingSource;
+  // Price each model's share of the tokens. Tokens seen before any
+  // turn_context named a model ride with the session's single model when there
+  // is exactly one, and stay unpriced otherwise.
+  const buckets = Object.entries(state.usageByModel || {});
+  const named = buckets.filter(([model]) => model);
+  const fallback = observedModels.size === 1 ? [...observedModels][0] : (session.model || null);
+  let cost = 0;
+  let pricedAny = false;
+  let unpricedAny = false;
+  const weight = new Map();
+  for (const [key, b] of buckets) {
+    const model = key || fallback;
+    const cachedShare = Math.min(b.cached, b.input);
+    const priced = calculateCostDetailed(model, b.input - cachedShare, b.output, 0, cachedShare);
+    if (b.input + b.output === 0) continue;
+    if (priced.cost == null) unpricedAny = true;
+    else { cost += priced.cost; pricedAny = true; }
+    if (model) weight.set(model, (weight.get(model) ?? 0) + b.input + b.output);
+  }
+  if (weight.size) session.model = [...weight.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  else if (observedModels.size === 1) session.model = [...observedModels][0];
+  if (named.length > 1 || weight.size > 1) session.models = [...weight.keys()];
+
+  if (buckets.length && (pricedAny || unpricedAny)) {
+    session.estimated_cost_usd = pricedAny ? parseFloat(cost.toFixed(6)) : null;
+    session.pricing_source = !unpricedAny ? 'exact' : pricedAny ? 'partial' : (session.model ? 'unknown' : 'unavailable');
+  } else {
+    const priced = calculateCostDetailed(session.model, session.input_tokens, session.output_tokens, session.cache_creation_tokens, session.cache_read_tokens);
+    session.estimated_cost_usd = priced.cost;
+    session.pricing_source = priced.pricingSource;
+  }
 
   session.is_ghost = session.message_count < 2;
 
@@ -254,7 +292,7 @@ function finishCodexState(state) {
 export function parseCodexFile(filePath, options = {}) {
   return readJsonlWithCheckpoint(filePath, {
     ...options,
-    version: `codex-v2:snippets-${snippetsDisabled() ? 'off' : 'on'}`,
+    version: `codex-v3:snippets-${snippetsDisabled() ? 'off' : 'on'}`,
     createState: () => createCodexState(filePath),
     reduceEntry: consumeCodexEntry,
     finish: finishCodexState,

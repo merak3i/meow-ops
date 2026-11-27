@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/api/github-activity` Vercel function and a **Code activity** section in the sync drawer: latest commits and workflow runs from GitHub.
 
 ### Fixed
+- **Claude Code tokens counted once per API message.** Claude Code writes one log line per content block and repeats the message's usage on each, so tokens and cost were summed two to three times. Messages are now keyed by message id and request id, and a message repeated in a resumed session's new file is counted once across files.
+- **Spend for current models.** Pricing matched exact ids only and stopped at April 2026, so Claude 4.5 to 5.5 snapshots, Fable and Mythos, GPT-5.5 and the GPT-6 family showed no cost. Rows added from the official price pages; dated snapshots, provider prefixes and `[1m]` tags resolve to the same row. Unknown versions still get no price. `claude-opus-4-6` corrected to $5 / $25.
+- **Mixed-model sessions keep their cost.** Claude sessions price each message at its own model; Codex attributes token increases to the model active on each turn instead of dropping the cost after a `/model` switch.
 - Hosted sample data rebases to the current day, so the default 7-day window is no longer empty.
 - **Local Usage Receipt v1 ADR**: docs/schema evidence matrix, fail-closed JSON schema, availability-to-field consistency, importer dedupe recomputation, and schema contract tests. No adapters. See `docs/adr/0001-local-usage-receipt-v1.md`.
 - **Cursor aggregate usage panel**: Overview shows Admin API usage that could not be exactly matched to a local session, grouped by model and explicitly labelled as unassigned.
