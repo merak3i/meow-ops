@@ -182,7 +182,10 @@ function layoutShops(shops, districtLayouts, nowMs) {
       const x = plot.x + (col - (cols - 1) / 2) * stepX;
       const z = plot.z + (row - (rows - 1) / 2) * stepZ;
       const touchedMs = Date.parse(`${shop.lastTouched}T00:00:00Z`);
-      const dusty = Number.isFinite(touchedMs) ? nowMs - touchedMs > DUSTY_DAYS_MS : false;
+      // MP-014: a shop not yet touched at the historical `now` does not count as fresh.
+      const dusty = Number.isFinite(touchedMs)
+        ? nowMs < touchedMs || nowMs - touchedMs > DUSTY_DAYS_MS
+        : false;
 
       out.push({
         id: shop.id,

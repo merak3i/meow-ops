@@ -22,8 +22,23 @@ import {
   type Roster,
 } from './park/snapshot.mjs';
 import { PROP_CATALOG, type PropKind, type ZooEnclosure } from './park/zoo.mjs';
+import {
+  DAY_PRESET_HOURS,
+  advanceHour,
+  computeAtmosphere,
+  type DayMode,
+} from './park/atmosphere.mjs';
+import { TIMELINE_DAYS, clampDayOffset, dayOffsetToMs } from './park/timeline.mjs';
+import {
+  getCameraPreset,
+  getCameraPresetByHotkey,
+  type CameraPreset,
+  type CameraPresetId,
+} from './park/camera.mjs';
+import { createParkAudio, type ParkAudio } from './park/audio.mjs';
 import ZooLayer from './park/ZooLayer';
 import ParkScenery, { type PlacedProp } from './park/ParkScenery';
+import ParkControlsBar from './park/ParkControlsBar';
 import './park/park.css';
 
 const SAVE_KEY = 'meow-park-save-v1';
@@ -153,19 +168,44 @@ function ParkSummaryFallback({ snapshot, reason }: { snapshot: ParkSnapshot; rea
 
 // ─── Camera & Keyboard Controller ────────────────────────────────────────────
 
-function ParkCameraRig() {
+function ParkCameraRig({
+  presetTarget,
+  onPresetSettled,
+}: {
+  presetTarget: CameraPreset | null;
+  onPresetSettled: () => void;
+}) {
   const controlsRef = useRef<ComponentRef<typeof MapControls>>(null);
   const { camera } = useThree();
   const keysRef = useRef<Set<string>>(new Set());
   const forward = useMemo(() => new THREE.Vector3(), []);
   const right = useMemo(() => new THREE.Vector3(), []);
   const offset = useMemo(() => new THREE.Vector3(), []);
+  const desiredPos = useMemo(() => new THREE.Vector3(), []);
+  const desiredTarget = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      keysRef.current.add(e.key.toLowerCase());
+      const key = e.key.toLowerCase();
+      keysRef.current.add(key);
+      if (
+        presetTarget &&
+        (key === 'w' ||
+          key === 'a' ||
+          key === 's' ||
+          key === 'd' ||
+          key === 'q' ||
+          key === 'e' ||
+          key === '-' ||
+          key === '_' ||
+          key === '=' ||
+          key === '+' ||
+          key.startsWith('arrow'))
+      ) {
+        onPresetSettled();
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.key.toLowerCase());
@@ -176,15 +216,36 @@ function ParkCameraRig() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [onPresetSettled, presetTarget]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
+    const dt = Math.min(delta, 0.05);
+
+    if (presetTarget) {
+      desiredPos.set(presetTarget.position[0], presetTarget.position[1], presetTarget.position[2]);
+      desiredTarget.set(presetTarget.target[0], presetTarget.target[1], presetTarget.target[2]);
+      const alpha = 1 - Math.exp(-6.5 * dt);
+      camera.position.lerp(desiredPos, alpha);
+      controls.target.lerp(desiredTarget, alpha);
+      controls.update();
+
+      if (
+        camera.position.distanceTo(desiredPos) < 0.12 &&
+        controls.target.distanceTo(desiredTarget) < 0.12
+      ) {
+        camera.position.copy(desiredPos);
+        controls.target.copy(desiredTarget);
+        controls.update();
+        onPresetSettled();
+      }
+      return;
+    }
+
     const keys = keysRef.current;
     if (keys.size === 0) return;
 
-    const dt = Math.min(delta, 0.05);
     const panSpeed = 24 * dt;
 
     camera.getWorldDirection(forward);
@@ -238,6 +299,9 @@ function ParkCameraRig() {
       maxPolarAngle={1.2}
       minDistance={12}
       maxDistance={105}
+      onStart={() => {
+        if (presetTarget) onPresetSettled();
+      }}
     />
   );
 }
@@ -360,11 +424,13 @@ function ShopStall({
 function CoasterRide({
   coaster,
   hovered,
+  beaconIntensity = 0.75,
   onHover,
   onSelect,
 }: {
   coaster: ParkCoaster;
   hovered: boolean;
+  beaconIntensity?: number;
   onHover: (id: string | null) => void;
   onSelect: () => void;
 }) {
@@ -493,7 +559,7 @@ function CoasterRide({
         <meshStandardMaterial
           color={lightColor}
           emissive={lightColor}
-          emissiveIntensity={0.75}
+          emissiveIntensity={beaconIntensity}
           flatShading
         />
       </mesh>
@@ -636,9 +702,26 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   );
   const [webglReady] = useState(() => detectWebGL());
 
+  const [activePresetId, setActivePresetId] = useState<CameraPresetId | null>('plaza');
+  const [presetTarget, setPresetTarget] = useState<CameraPreset | null>(null);
+  const [dayMode, setDayMode] = useState<DayMode>('noon');
+  const [hour, setHour] = useState<number>(DAY_PRESET_HOURS.noon);
+  const [dayOffset, setDayOffset] = useState<number>(0);
+  const [scrubberPlaying, setScrubberPlaying] = useState<boolean>(false);
+  const [nowAnchorMs] = useState<number>(() => Date.now());
+  const [soundOn, setSoundOn] = useState<boolean>(false);
+
+  const audioRef = useRef<ParkAudio | null>(null);
+  if (!audioRef.current) {
+    audioRef.current = createParkAudio();
+  }
+  const soundSupported = audioRef.current.isSupported();
+
   useEffect(() => {
+    const audio = audioRef.current;
     return () => {
       document.body.style.cursor = 'auto';
+      audio?.dispose();
     };
   }, []);
 
@@ -668,9 +751,86 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   }, []);
 
   useEffect(() => {
-    const onVisibility = () => setVisible(document.visibilityState === 'visible');
+    const onVisibility = () => {
+      const nextVisible = document.visibilityState === 'visible';
+      setVisible(nextVisible);
+      if (nextVisible) {
+        audioRef.current?.resume();
+      } else {
+        audioRef.current?.suspend();
+      }
+    };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (dayMode !== 'auto' || !visible) return;
+    const id = window.setInterval(() => {
+      setHour((prev) => advanceHour(prev, 0.1, 120));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [dayMode, visible]);
+
+  useEffect(() => {
+    if (!scrubberPlaying || !visible) return;
+    const id = window.setInterval(() => {
+      setDayOffset((prev) => {
+        if (prev >= 0) {
+          setScrubberPlaying(false);
+          return 0;
+        }
+        const next = clampDayOffset(prev + 1);
+        if (next >= 0) setScrubberPlaying(false);
+        return next;
+      });
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [scrubberPlaying, visible]);
+
+  const handleSelectPreset = useCallback((id: CameraPresetId) => {
+    const preset = getCameraPreset(id);
+    if (!preset) return;
+    setActivePresetId(preset.id);
+    setPresetTarget(preset);
+    audioRef.current?.playPreset();
+  }, []);
+
+  const handlePresetSettled = useCallback(() => {
+    setPresetTarget(null);
+  }, []);
+
+  const handleSelectDayMode = useCallback((mode: DayMode) => {
+    setDayMode(mode);
+    if (mode !== 'auto') {
+      setHour(DAY_PRESET_HOURS[mode]);
+    }
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const next = audio.setEnabled(!audio.isEnabled());
+    setSoundOn(next);
+    if (next) audio.playSelect();
+  }, []);
+
+  const handleChangeDayOffset = useCallback((nextOffset: number) => {
+    setScrubberPlaying(false);
+    setDayOffset(clampDayOffset(nextOffset));
+  }, []);
+
+  const handleToggleScrubberPlay = useCallback(() => {
+    setScrubberPlaying((playing) => {
+      if (playing) return false;
+      setDayOffset((prev) => (prev >= 0 ? -TIMELINE_DAYS : prev));
+      return true;
+    });
+  }, []);
+
+  const handleJumpLive = useCallback(() => {
+    setScrubberPlaying(false);
+    setDayOffset(0);
   }, []);
 
   useEffect(() => {
@@ -684,13 +844,34 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
         setBuildMode((prev) => !prev);
       } else if (e.key.toLowerCase() === 'l' && !e.metaKey && !e.ctrlKey) {
         setShowLabels((prev) => !prev);
+      } else if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey) {
+        handleToggleSound();
+      } else if (e.key === ' ' && target?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        handleToggleScrubberPlay();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const preset = getCameraPresetByHotkey(e.key);
+        if (preset) handleSelectPreset(preset.id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [handleSelectPreset, handleToggleScrubberPlay, handleToggleSound]);
 
-  const snapshot = useMemo(() => buildParkSnapshot({ sessions, roster }), [sessions, roster]);
+  const targetMs = useMemo(() => dayOffsetToMs(nowAnchorMs, dayOffset), [dayOffset, nowAnchorMs]);
+
+  const snapshot = useMemo(
+    () =>
+      dayOffset === 0
+        ? buildParkSnapshot({ sessions, roster })
+        : buildParkSnapshot({ sessions, roster, now: targetMs }),
+    [dayOffset, roster, sessions, targetMs],
+  );
+
+  const atmosphere = useMemo(
+    () => computeAtmosphere(hour, snapshot.grid.brownout),
+    [hour, snapshot.grid.brownout],
+  );
 
   const districtMap = useMemo(() => {
     const map = new Map<string, ParkDistrict>();
@@ -728,6 +909,7 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
         savePlannedItems(next);
         return next;
       });
+      audioRef.current?.playPlace();
     },
     [availableCoins, buildKind, buildMode],
   );
@@ -738,17 +920,21 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
       savePlannedItems(next);
       return next;
     });
+    audioRef.current?.playRefund();
+  }, []);
+
+  const handleSelectEntity = useCallback((entity: SelectedEntity) => {
+    setSelected(entity);
+    audioRef.current?.playSelect();
   }, []);
 
   const handleSelectEnclosure = useCallback(
     (catType: ZooEnclosure['catType']) => {
       const enc = snapshot.zoo.enclosures.find((e) => e.catType === catType);
-      if (enc) setSelected({ kind: 'enclosure', data: enc });
+      if (enc) handleSelectEntity({ kind: 'enclosure', data: enc });
     },
-    [snapshot.zoo.enclosures],
+    [handleSelectEntity, snapshot.zoo.enclosures],
   );
-
-  const skyColor = snapshot.grid.brownout ? '#8e9bae' : '#a8e0ff';
   const loadClass = snapshot.grid.brownout
     ? 'mp-grid-bar-fill--brownout'
     : snapshot.grid.load >= 80
@@ -767,7 +953,7 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   }
 
   return (
-    <div className="mp-root">
+    <div className="mp-root" style={{ background: atmosphere.skyColor }}>
       {/* Top-left HUD */}
       <div className="mp-hud-top-left">
         <span className="mp-title">Meow Park</span>
@@ -880,39 +1066,57 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
 
       {/* Bottom HUD */}
       <div className="mp-hud-bottom">
-        <div className="mp-toolbar">
-          <button
-            type="button"
-            className={`mp-btn ${buildMode ? 'mp-btn--active' : ''}`}
-            onClick={() => setBuildMode((v) => !v)}
-          >
-            {buildMode ? 'Build: ON (B)' : 'Build (B)'}
-          </button>
-          <button
-            type="button"
-            className={`mp-btn ${showLabels ? 'mp-btn--active' : ''}`}
-            onClick={() => setShowLabels((v) => !v)}
-          >
-            {showLabels ? 'Labels: ON (L)' : 'Labels (L)'}
-          </button>
-          {buildMode &&
-            PROP_CATALOG.map((item) => {
-              const disabled = availableCoins < item.cost;
-              return (
-                <button
-                  key={item.kind}
-                  type="button"
-                  disabled={disabled}
-                  className={`mp-btn ${buildKind === item.kind ? 'mp-btn--active' : ''}`}
-                  onClick={() => setBuildKind(item.kind)}
-                >
-                  {item.label} ({item.cost})
-                </button>
-              );
-            })}
-        </div>
-        <div className="mp-hints">
-          WASD pan · Q/E rotate · +/- zoom · B build · L labels · Right-click prop to refund
+        <ParkControlsBar
+          activePresetId={activePresetId}
+          onSelectPreset={handleSelectPreset}
+          dayMode={dayMode}
+          onSelectDayMode={handleSelectDayMode}
+          soundOn={soundOn}
+          soundSupported={soundSupported}
+          onToggleSound={handleToggleSound}
+          dayOffset={dayOffset}
+          targetMs={targetMs}
+          scrubberPlaying={scrubberPlaying}
+          onChangeDayOffset={handleChangeDayOffset}
+          onToggleScrubberPlay={handleToggleScrubberPlay}
+          onJumpLive={handleJumpLive}
+        />
+
+        <div className={`mp-hud-bottom-row ${buildMode ? 'mp-hud-bottom-row--building' : ''}`}>
+          <div className="mp-toolbar">
+            <button
+              type="button"
+              className={`mp-btn ${buildMode ? 'mp-btn--active' : ''}`}
+              onClick={() => setBuildMode((v) => !v)}
+            >
+              {buildMode ? 'Build: ON (B)' : 'Build (B)'}
+            </button>
+            <button
+              type="button"
+              className={`mp-btn ${showLabels ? 'mp-btn--active' : ''}`}
+              onClick={() => setShowLabels((v) => !v)}
+            >
+              {showLabels ? 'Labels: ON (L)' : 'Labels (L)'}
+            </button>
+            {buildMode &&
+              PROP_CATALOG.map((item) => {
+                const disabled = availableCoins < item.cost;
+                return (
+                  <button
+                    key={item.kind}
+                    type="button"
+                    disabled={disabled}
+                    className={`mp-btn ${buildKind === item.kind ? 'mp-btn--active' : ''}`}
+                    onClick={() => setBuildKind(item.kind)}
+                  >
+                    {item.label} ({item.cost})
+                  </button>
+                );
+              })}
+          </div>
+          <div className="mp-hints">
+            WASD pan · Q/E rotate · 1-4 views · B build · L labels · M sound · Right-click refund
+          </div>
         </div>
       </div>
 
@@ -930,13 +1134,17 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
           frameloop={visible ? 'always' : 'never'}
           camera={{ position: [34, 30, 34], fov: 40, near: 0.5, far: 240 }}
         >
-          <color attach="background" args={[skyColor]} />
-          <fog attach="fog" args={[skyColor, 65, 175]} />
+          <color attach="background" args={[atmosphere.skyColor]} />
+          <fog attach="fog" args={[atmosphere.fogColor, 65, 175]} />
 
-          <ambientLight intensity={snapshot.grid.brownout ? 0.42 : 0.78} />
+          <ambientLight intensity={atmosphere.ambientIntensity} />
           <directionalLight
-            position={[24, 36, 18]}
-            intensity={snapshot.grid.brownout ? 0.75 : 1.25}
+            position={[
+              atmosphere.sunPosition[0],
+              atmosphere.sunPosition[1],
+              atmosphere.sunPosition[2],
+            ]}
+            intensity={atmosphere.sunIntensity}
             castShadow
             shadow-mapSize={[1024, 1024]}
             shadow-camera-left={-40}
@@ -945,7 +1153,16 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
             shadow-camera-bottom={-40}
           />
 
-          <ParkCameraRig />
+          {atmosphere.nightFactor > 0.25 && (
+            <pointLight
+              position={[0, 6, 0]}
+              intensity={atmosphere.nightFactor * 14}
+              distance={26}
+              color="#fde68a"
+            />
+          )}
+
+          <ParkCameraRig presetTarget={presetTarget} onPresetSettled={handlePresetSettled} />
 
           {/* Ground */}
           <mesh
@@ -965,7 +1182,13 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
           </mesh>
           <mesh position={[0, 0.65, 0]} castShadow>
             <coneGeometry args={[0.9, 1.3, 6]} />
-            <meshStandardMaterial color="#fbbf24" roughness={0.6} flatShading />
+            <meshStandardMaterial
+              color="#fbbf24"
+              emissive="#fbbf24"
+              emissiveIntensity={atmosphere.nightFactor * 0.65}
+              roughness={0.6}
+              flatShading
+            />
           </mesh>
 
           {/* Build Mode Grid */}
@@ -989,7 +1212,7 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
                 hovered={hoveredId === shop.id}
                 onHover={setHoveredId}
                 onSelect={() =>
-                  setSelected({
+                  handleSelectEntity({
                     kind: 'shop',
                     data: shop,
                     districtName: dist?.name ?? shop.districtId,
@@ -1006,7 +1229,8 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
               coaster={coaster}
               hovered={hoveredId === `coaster:${coaster.project}`}
               onHover={setHoveredId}
-              onSelect={() => setSelected({ kind: 'coaster', data: coaster })}
+              beaconIntensity={atmosphere.lampEmissive}
+              onSelect={() => handleSelectEntity({ kind: 'coaster', data: coaster })}
             />
           ))}
 
@@ -1016,7 +1240,7 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
             brownout={snapshot.grid.brownout}
             hovered={hoveredId === 'power-plant'}
             onHover={setHoveredId}
-            onSelect={() => setSelected({ kind: 'power' })}
+            onSelect={() => handleSelectEntity({ kind: 'power' })}
           />
 
           {/* Meow Zoo Quarter */}

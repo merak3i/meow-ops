@@ -294,3 +294,29 @@ test('MP-010: coaster footprints never intersect any zoo enclosure or district r
     }
   }
 });
+
+test('MP-014: shops touched after historical nowMs are marked dusty and excluded from fresh coins', () => {
+  const historicalNow = NOW_MS - 20 * 86_400_000;
+  const futureDate = new Date(NOW_MS - 2 * 86_400_000).toISOString().slice(0, 10);
+  const pastFreshDate = new Date(historicalNow - 2 * 86_400_000).toISOString().slice(0, 10);
+
+  const roster = validateRoster({
+    version: 1,
+    budgetUsdPerWeek: 200,
+    districts: [{ id: 'd1', name: 'Demo Plaza', color: '#38bdf8' }],
+    shops: [
+      { id: 'future-shop', name: 'Future Shop', district: 'd1', tier: 1, lastTouched: futureDate },
+      { id: 'fresh-shop', name: 'Fresh Shop', district: 'd1', tier: 1, lastTouched: pastFreshDate },
+    ],
+  });
+
+  assert.ok(roster);
+  const snap = buildParkSnapshot({ sessions: [], roster, now: historicalNow });
+  const futureShop = snap.shops.find((s) => s.id === 'future-shop');
+  const freshShop = snap.shops.find((s) => s.id === 'fresh-shop');
+
+  assert.equal(futureShop?.dusty, true);
+  assert.equal(freshShop?.dusty, false);
+  assert.equal(snap.totals.dustyShops, 1);
+  assert.equal(snap.totals.coins, 5);
+});

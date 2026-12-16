@@ -104,16 +104,20 @@
   right: 14px;
   z-index: 10;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   pointer-events: none;
 }
 
 .mp-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  max-width: calc(100vw - 360px);
+  overflow-x: auto;
+  scrollbar-width: thin;
   padding: 6px 10px;
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.88);
@@ -131,6 +135,8 @@
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -147,6 +153,8 @@
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #cbd5e1;
   font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
   backdrop-filter: blur(8px);
 }
 
@@ -264,4 +272,80 @@
   white-space: nowrap;
   pointer-events: none;
   border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* Chunk 3: controls strip (camera presets, day/night, 30-day scrubber, sound) */
+.mp-hud-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.mp-btn--sm {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+.mp-controls-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.mp-controls-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mp-controls-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.mp-scrubber-group {
+  gap: 7px;
+}
+
+.mp-scrubber-range {
+  width: 110px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.mp-scrubber-label {
+  min-width: 78px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+/* MP-013: free full width for the build palette by hiding hints while building */
+.mp-hud-bottom-row--building .mp-hints {
+  display: none;
+}
+
+.mp-hud-bottom-row--building .mp-toolbar {
+  max-width: 100%;
+  flex-wrap: wrap;
 }
