@@ -9,6 +9,7 @@ public/data/*
 !public/data/demo-sessions.json
 !public/data/demo-cost-summary.json
 !public/data/demo-superadmin-usage.json
+!public/data/demo-park-roster.json
 # Local construction sources and large QA renders stay local.
 design/
 # Repository guidance, local operating state, internal notes, CI files, and test output are not build inputs.

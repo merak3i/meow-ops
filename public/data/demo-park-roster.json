@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "budgetUsdPerWeek": 50,
+  "districts": [
+    {
+      "id": "sunbeam",
+      "name": "Sample Sunbeam Arcade",
+      "color": "#f59e0b"
+    },
+    {
+      "id": "harbor",
+      "name": "Sample Harbor Market",
+      "color": "#38bdf8"
+    },
+    {
+      "id": "clover",
+      "name": "Sample Clover Gardens",
+      "color": "#4ade80"
+    },
+    {
+      "id": "velvet",
+      "name": "Sample Velvet Plaza",
+      "color": "#f472b6"
+    }
+  ],
+  "shops": [
+    {
+      "id": "shop-1",
+      "name": "Demo Biscuit Roasters",
+      "district": "sunbeam",
+      "tier": 3,
+      "lastTouched": "2026-12-15"
+    },
+    {
+      "id": "shop-2",
+      "name": "Demo Kite and Compass",
+      "district": "sunbeam",
+      "tier": 2,
+      "lastTouched": "2026-12-12"
+    },
+    {
+      "id": "shop-3",
+      "name": "Demo Amber Lanterns",
+      "district": "sunbeam",
+      "tier": 1,
+      "lastTouched": "2026-09-18"
+    },
+    {
+      "id": "shop-4",
+      "name": "Demo Saltwater Bakery",
+      "district": "harbor",
+      "tier": 3,
+      "lastTouched": "2026-12-16"
+    },
+    {
+      "id": "shop-5",
+      "name": "Demo Blue Anchor Books",
+      "district": "harbor",
+      "tier": 2,
+      "lastTouched": "2026-10-02"
+    },
+    {
+      "id": "shop-6",
+      "name": "Demo Moss and Kettle",
+      "district": "clover",
+      "tier": 2,
+      "lastTouched": "2026-12-10"
+    },
+    {
+      "id": "shop-7",
+      "name": "Demo Fern Stationery",
+      "district": "clover",
+      "tier": 1,
+      "lastTouched": "2026-08-22"
+    },
+    {
+      "id": "shop-8",
+      "name": "Demo Ribbon Records",
+      "district": "velvet",
+      "tier": 3,
+      "lastTouched": "2026-12-14"
+    },
+    {
+      "id": "shop-9",
+      "name": "Demo Plum Gelato",
+      "district": "velvet",
+      "tier": 1,
+      "lastTouched": "2026-11-05"
+    }
+  ]
+}

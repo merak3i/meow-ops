@@ -10,7 +10,12 @@ import { collectPublicAssets } from '../build-public-assets.mjs';
 import { loadConfigFromFile } from 'vite';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const demoFileNames = ['demo-sessions.json', 'demo-cost-summary.json', 'demo-superadmin-usage.json'];
+const demoFileNames = [
+  'demo-sessions.json',
+  'demo-cost-summary.json',
+  'demo-superadmin-usage.json',
+  'demo-park-roster.json',
+];
 
 test('Vite config loads with only the sync modules allowed into Vercel', async () => {
   const root = await mkdtemp(join(tmpdir(), 'meow-vercel-config-'));
@@ -53,13 +58,23 @@ test('production assets include demo data and static files but exclude all priva
     }]));
     await writeFile(join(root, 'data', 'demo-cost-summary.json'), JSON.stringify({ source: 'synthetic-demo' }));
     await writeFile(join(root, 'data', 'demo-superadmin-usage.json'), JSON.stringify({ meta: { source: 'synthetic-demo' } }));
+    await writeFile(join(root, 'data', 'demo-park-roster.json'), JSON.stringify({
+      version: 1,
+      budgetUsdPerWeek: 50,
+      districts: [{ id: 'sunbeam', name: 'Sample Sunbeam Arcade', color: '#f59e0b' }],
+      shops: [{ id: 'shop-1', name: 'Demo Biscuit Roasters', district: 'sunbeam', tier: 2, lastTouched: '2026-12-15' }],
+    }));
     for (const name of ['sessions.json', 'rate-limits.json', 'new-private-report.json', 'private/events.json']) {
       await writeFile(join(root, 'data', name), 'PRIVATE_FIXTURE');
     }
     await writeFile(join(root, 'sw.js'), 'STATIC');
     const assets = await collectTestAssets(root);
     assert.deepEqual(assets.map(asset => asset.fileName).sort(), [
-      'data/demo-cost-summary.json', 'data/demo-sessions.json', 'data/demo-superadmin-usage.json', 'sw.js',
+      'data/demo-cost-summary.json',
+      'data/demo-park-roster.json',
+      'data/demo-sessions.json',
+      'data/demo-superadmin-usage.json',
+      'sw.js',
     ]);
     assert.ok(assets.every(asset => !asset.source.includes('PRIVATE_FIXTURE')));
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -89,6 +104,35 @@ test('production assets reject local session fields and identifying or credentia
     }
     await writeFile(file, JSON.stringify([{ ...session, owner: 'Demo Client 42' }]));
     assert.equal((await collectTestAssets(root)).length, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('production assets emit demo-park-roster.json and reject non-synthetic names', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'meow-public-park-roster-'));
+  const file = join(root, 'data', 'demo-park-roster.json');
+  try {
+    await mkdir(join(root, 'data'), { recursive: true });
+    const validRoster = {
+      version: 1,
+      budgetUsdPerWeek: 50,
+      districts: [{ id: 'sunbeam', name: 'Sample Sunbeam Arcade', color: '#f59e0b' }],
+      shops: [{ id: 'shop-1', name: 'Demo Biscuit Roasters', district: 'sunbeam', tier: 3, lastTouched: '2026-12-15' }],
+    };
+    await writeFile(file, JSON.stringify(validRoster));
+    const assets = await collectTestAssets(root);
+    assert.deepEqual(assets.map(asset => asset.fileName), ['data/demo-park-roster.json']);
+
+    await writeFile(file, JSON.stringify({
+      ...validRoster,
+      districts: [{ id: 'sunbeam', name: 'Sunbeam Arcade', color: '#f59e0b' }],
+    }));
+    await assert.rejects(collectTestAssets(root), /contains disallowed public demo data/);
+
+    await writeFile(file, JSON.stringify({
+      ...validRoster,
+      shops: [{ id: 'shop-1', name: 'Biscuit Roasters', district: 'sunbeam', tier: 3, lastTouched: '2026-12-15' }],
+    }));
+    await assert.rejects(collectTestAssets(root), /contains disallowed public demo data/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

@@ -37,6 +37,7 @@ const ROUTE_LOADERS = {
   'review/map':     () => import('./pages/LoopOps'),
   ledger:           () => import('./pages/CostTracker'),
   sanctum:          () => import('./pages/ScryingSanctum'),
+  park:             () => import('./pages/MeowPark'),
   learn:            () => import('./pages/LearningQuest'),
   capacity:         () => import('./pages/CapacityUsage'),
 };
@@ -50,6 +51,7 @@ const ProjectControl  = lazy(ROUTE_LOADERS['review/projects']);
 const LoopOps         = lazy(ROUTE_LOADERS['review/map']);
 const CostTracker     = lazy(ROUTE_LOADERS.ledger);
 const ScryingSanctum  = lazy(ROUTE_LOADERS.sanctum);
+const MeowPark        = lazy(ROUTE_LOADERS.park);
 const LearningQuest   = lazy(ROUTE_LOADERS.learn);
 const CapacityUsage   = lazy(ROUTE_LOADERS.capacity);
 
@@ -287,6 +289,8 @@ export default function App() {
         );
       case 'sanctum':
         return withSuspense(<ScryingSanctum sessions={allSessions} onReload={reloadData} />);
+      case 'park':
+        return withSuspense(<MeowPark sessions={allSessions} />);
       case 'learn':
         return withSuspense(<LearningQuest sessions={sessions} referenceAt={scopeNow} refreshKey={reloadKey} sourceCoverage={costSummary?.sourceHealth || null} weeklyEvidencePatterns={costSummary?.weeklyEvidencePatterns || null} sampleData={isDemoData(allSessions, costSummary)} />);
       case 'capacity':
@@ -298,7 +302,7 @@ export default function App() {
 
   // Keep the active scene and guide mounted during background metric refreshes.
   const showLoader = loading && !hasLoaded && !SELF_LOADING.has(path)
-    && !(path === 'sanctum' && allSessions.length > 0);
+    && !((path === 'sanctum' || path === 'park') && allSessions.length > 0);
 
   const header = (
     <>

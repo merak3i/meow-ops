@@ -14,6 +14,7 @@
     "learning:seed": "node sync/learning-quest-cli.mjs seed-agent-engineering",
     "learning:summary": "node sync/learning-quest-cli.mjs summary",
     "test:sanctum": "node --test src/pages/sanctum/__tests__/*.test.mjs",
+    "test:park": "node --test src/pages/park/__tests__/*.test.mjs",
     "test:e2e": "playwright test",
     "loop:capture": "node sync/loop-capture.mjs",
     "loop:propose": "node sync/loop-propose.mjs",

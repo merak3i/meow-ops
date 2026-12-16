@@ -1,5 +1,5 @@
 import {
-  Inbox, ClipboardCheck, Wallet, Swords, GraduationCap, Gauge,
+  Inbox, ClipboardCheck, Wallet, Swords, GraduationCap, Gauge, Gamepad2,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -153,6 +153,16 @@ export const HIDDEN: readonly NavSurface[] = [
     shortcut: 'c',
     hidden: true,
     keywords: ['capacity', 'superadmin', 'github actions', 'subscriptions'],
+  },
+  {
+    id: 'park',
+    label: 'Meow Park',
+    icon: Gamepad2,
+    description: 'Your work as a theme park.',
+    shortcut: 'p',
+    fullBleed: true,
+    hidden: true,
+    keywords: ['park', 'game', 'tycoon', 'rollercoaster', 'theme park'],
   },
 ];
 

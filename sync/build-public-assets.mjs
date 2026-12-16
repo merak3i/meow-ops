@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const demoFiles = new Set(['demo-sessions.json', 'demo-cost-summary.json', 'demo-superadmin-usage.json']);
+const demoFiles = new Set([
+  'demo-sessions.json',
+  'demo-cost-summary.json',
+  'demo-superadmin-usage.json',
+  'demo-park-roster.json',
+]);
 const approvedFixtureHashes = Object.freeze({
   'demo-sessions.json': 'a51da8adc70fd62f97b2c7235c70799fd990d3950cc8a8fadf93628697ff15eb',
   'demo-cost-summary.json': 'fe8a61aacfe2e750a71a8dae90b41306f0ffb043349bc3513a956e1acd880a35',
   'demo-superadmin-usage.json': '37d0b656748c378a7d96a1982293d6e645c9849e22a4387c983766ae670e9763',
+  'demo-park-roster.json': 'fdf71d591ebb1694e5440b53542dc2e8c46abbcd59c64fca31d1ae06916ffd63',
 });
 const forbiddenKeys = new Set(['cwd', 'rawref', 'sessiontitle', 'firstusermessage', 'transcript', 'prompt', 'authorization', 'cookie', 'password', 'apikey', 'secret']);
 const allowedKeys = new Set([
@@ -26,6 +32,7 @@ const allowedKeys = new Set([
   'total_cache_read', 'total_duration_seconds', 'total_input_tokens', 'total_output_tokens', 'total_tokens',
   'totals', 'tools', 'url', 'usageLabel', 'usagePct', 'usageValue', 'user_message_count', 'vendor',
   'visibility', 'watch', 'workflows', 'workspace',
+  'version', 'budgetUsdPerWeek', 'districts', 'shops', 'district', 'color', 'tier', 'lastTouched',
 ].map((key) => key.replaceAll('_', '').replaceAll('-', '').toLowerCase()));
 const unsafeStringPatterns = [
   /(?:^|[\s"'(])(?:\/Users\/[^/\s]+|\/home\/[^/\s]+|\/root\/|[A-Za-z]:\\Users\\[^\\\s]+)/i,
@@ -94,6 +101,22 @@ function validateDemoAsset(fileName, source, expectedHash) {
   if (baseName === 'demo-superadmin-usage.json' && value?.meta?.source !== 'synthetic-demo') {
     throw new Error(`${fileName} must identify its values as synthetic.`);
   }
+  const isParkRoster = baseName === 'demo-park-roster.json';
+  if (isParkRoster) {
+    const hasSyntheticName = row => row
+      && typeof row.name === 'string'
+      && syntheticLabelPattern.test(row.name);
+    if (
+      value?.version !== 1
+      || !Array.isArray(value?.districts)
+      || value.districts.length === 0
+      || !Array.isArray(value?.shops)
+      || value.districts.some(row => !hasSyntheticName(row))
+      || value.shops.some(row => !hasSyntheticName(row))
+    ) {
+      throw new Error(`${fileName} contains disallowed public demo data; synthetic labels are required.`);
+    }
+  }
 
   function visit(item, key = '') {
     if (Array.isArray(item)) {
@@ -102,7 +125,12 @@ function validateDemoAsset(fileName, source, expectedHash) {
     }
     if (!item || typeof item !== 'object') {
       if (typeof item === 'string') {
-        if (unsafeStringPatterns.some(pattern => pattern.test(item)) || !isAllowedPublicString(key, item)) {
+        const rosterSlug = isParkRoster && (key === 'id' || key === 'district') && /^[a-z0-9-]+$/.test(item);
+        const rosterColor = isParkRoster && key === 'color' && /^#[0-9a-fA-F]{6}$/.test(item);
+        if (
+          unsafeStringPatterns.some(pattern => pattern.test(item))
+          || (!rosterSlug && !rosterColor && !isAllowedPublicString(key, item))
+        ) {
           throw new Error(`${fileName} contains disallowed public demo data at field ${key || '(root)'}.`);
         }
       }
