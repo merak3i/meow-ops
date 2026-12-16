@@ -9,7 +9,18 @@ export interface ZooSpeciesSpec {
 }
 
 export type PropKind =
-  'shop' | 'coaster' | 'tree' | 'bench' | 'lamp' | 'feeder' | 'fountain' | 'statue';
+  | 'shop'
+  | 'coaster'
+  | 'tree'
+  | 'bench'
+  | 'lamp'
+  | 'feeder'
+  | 'fountain'
+  | 'statue'
+  | 'hedge'
+  | 'flowerbed'
+  | 'kiosk'
+  | 'balloon_stall';
 
 export interface PropCatalogItem {
   readonly kind: PropKind;

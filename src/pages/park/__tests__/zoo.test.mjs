@@ -137,8 +137,8 @@ test('keepers assign one per active 7d source to its most frequent enclosure', (
   assert.equal(codexKeeper?.catType, 'guardian');
 });
 
-test('PROP_CATALOG defines all 8 items with exact costs', () => {
-  assert.equal(PROP_CATALOG.length, 8);
+test('PROP_CATALOG defines all 12 items with exact costs', () => {
+  assert.equal(PROP_CATALOG.length, 12);
   const costs = Object.fromEntries(PROP_CATALOG.map((p) => [p.kind, p.cost]));
   assert.deepEqual(costs, {
     shop: 0,
@@ -149,6 +149,10 @@ test('PROP_CATALOG defines all 8 items with exact costs', () => {
     feeder: 10,
     fountain: 15,
     statue: 25,
+    hedge: 3,
+    flowerbed: 4,
+    kiosk: 10,
+    balloon_stall: 9,
   });
 });
 

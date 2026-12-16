@@ -349,3 +349,51 @@
   max-width: 100%;
   flex-wrap: wrap;
 }
+
+/* Milestone 3 Part 5: Park Rating chip, perf pill, ride inspector status */
+.mp-rating-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-perf-pill {
+  position: absolute;
+  top: 58px;
+  left: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+
+.mp-inspector-status--active {
+  color: #4ade80;
+}
+
+.mp-inspector-status--idle {
+  color: #94a3b8;
+}
+
+/* MP-026: world-space tags must never swallow canvas clicks (right-click refund, selection) */
+.mp-world-tag,
+.mp-hover-tag,
+.mp-label-pill {
+  pointer-events: none;
+}

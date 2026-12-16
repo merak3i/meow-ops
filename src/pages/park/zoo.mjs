@@ -78,6 +78,10 @@ export const PROP_CATALOG = Object.freeze([
   Object.freeze({ kind: 'feeder', label: 'Zoo Feeder', cost: 10, color: '#f97316' }),
   Object.freeze({ kind: 'fountain', label: 'Fountain', cost: 15, color: '#0ea5e9' }),
   Object.freeze({ kind: 'statue', label: 'Cat Statue', cost: 25, color: '#e2e8f0' }),
+  Object.freeze({ kind: 'hedge', label: 'Hedge Row', cost: 3, color: '#2f6f2a' }),
+  Object.freeze({ kind: 'flowerbed', label: 'Flower Bed', cost: 4, color: '#ec4899' }),
+  Object.freeze({ kind: 'kiosk', label: 'Food Kiosk', cost: 10, color: '#dc2626' }),
+  Object.freeze({ kind: 'balloon_stall', label: 'Balloon Stall', cost: 9, color: '#facc15' }),
 ]);
 
 const SPECIES_BY_TYPE = new Map(ZOO_SPECIES.map((spec) => [spec.catType, spec]));

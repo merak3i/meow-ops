@@ -21,7 +21,7 @@ import {
   type ParkSnapshot,
   type Roster,
 } from './park/snapshot.mjs';
-import { PROP_CATALOG, type PropKind, type ZooEnclosure } from './park/zoo.mjs';
+import { PROP_CATALOG, buildPathNetwork, type PropKind, type ZooEnclosure } from './park/zoo.mjs';
 import {
   DAY_PRESET_HOURS,
   advanceHour,
@@ -36,7 +36,16 @@ import {
   type CameraPresetId,
 } from './park/camera.mjs';
 import { createParkAudio, type ParkAudio } from './park/audio.mjs';
+import { buildFlatRides, type FlatRideSpec } from './park/flatRides.mjs';
+import { buildParkLayout } from './park/parkLayout.mjs';
+import { buildCrowdAgents, computeParkRating } from './park/crowdSim.mjs';
+import { createParkTextures, disposeParkTextures } from './park/textures';
+import LightingRig from './park/LightingRig';
 import ZooLayer from './park/ZooLayer';
+import ParkSceneryInstanced from './park/ParkSceneryInstanced';
+import FlatRidesLayer from './park/FlatRidesLayer';
+import CrowdLayer, { type CrowdStatsSink } from './park/CrowdLayer';
+import ParkStatsBridge, { type ParkPerfStats } from './park/ParkStatsBridge';
 import ParkScenery, { type PlacedProp } from './park/ParkScenery';
 import ParkControlsBar from './park/ParkControlsBar';
 import './park/park.css';
@@ -52,6 +61,7 @@ interface ParkSave {
 type SelectedEntity =
   | { kind: 'shop'; data: ParkShop; districtName: string }
   | { kind: 'coaster'; data: ParkCoaster }
+  | { kind: 'ride'; data: FlatRideSpec }
   | { kind: 'enclosure'; data: ZooEnclosure }
   | { kind: 'power' };
 
@@ -408,7 +418,7 @@ function ShopStall({
         </group>
       )}
       {hovered && (
-        <Html position={[0, 2.55, 0]} center>
+        <Html className="mp-world-tag" position={[0, 2.55, 0]} center>
           <div className="mp-hover-tag">
             {shop.name}
             {shop.dusty ? ' (Dusty)' : ''}
@@ -434,7 +444,8 @@ function CoasterRide({
   onHover: (id: string | null) => void;
   onSelect: () => void;
 }) {
-  const carRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const carsRef = useRef<THREE.InstancedMesh>(null);
+  const carColor = useMemo(() => new THREE.Color(), []);
   const supportsRef = useRef<THREE.InstancedMesh>(null);
   const progressRef = useRef(0);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -502,21 +513,34 @@ function CoasterRide({
     mesh.computeBoundingSphere();
   }, [dummy, supportPoints]);
 
+  useEffect(() => {
+    const mesh = carsRef.current;
+    if (!mesh) return;
+    for (let i = 0; i < coaster.cars; i++) {
+      carColor.set(i === 0 ? coaster.color : '#fbbf24');
+      mesh.setColorAt(i, carColor);
+    }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [carColor, coaster.cars, coaster.color]);
+
   useFrame((_, delta) => {
     if (coaster.active) {
       progressRef.current = (progressRef.current + delta * coaster.speed * 0.28) % 1;
     }
+    const mesh = carsRef.current;
+    if (!mesh || coaster.cars <= 0) return;
     for (let i = 0; i < coaster.cars; i++) {
-      const mesh = carRefs.current[i];
-      if (!mesh) continue;
       const t = (progressRef.current - i * 0.032 + 1) % 1;
       const ahead = (t + 0.01) % 1;
       curve.getPointAt(t, posVec);
       curve.getPointAt(ahead, lookVec);
-      mesh.position.copy(posVec);
-      mesh.position.y += 0.24;
-      mesh.lookAt(lookVec.x, lookVec.y + 0.24, lookVec.z);
+      dummy.position.set(posVec.x, posVec.y + 0.24, posVec.z);
+      dummy.scale.set(0.52, 0.36, 0.85);
+      dummy.lookAt(lookVec.x, lookVec.y + 0.24, lookVec.z);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     }
+    mesh.instanceMatrix.needsUpdate = true;
   });
 
   const lightColor = coaster.active ? '#22c55e' : '#ef4444';
@@ -564,24 +588,20 @@ function CoasterRide({
         />
       </mesh>
       {/* Cars */}
-      {Array.from({ length: coaster.cars }, (_, idx) => (
-        <mesh
-          key={idx}
-          ref={(el) => {
-            carRefs.current[idx] = el;
-          }}
+      {coaster.cars > 0 && (
+        <instancedMesh
+          key={`coaster-cars-${coaster.cars}`}
+          ref={carsRef}
+          args={[undefined, undefined, coaster.cars]}
           castShadow
+          frustumCulled={false}
         >
-          <boxGeometry args={[0.52, 0.36, 0.85]} />
-          <meshStandardMaterial
-            color={idx === 0 ? coaster.color : '#fbbf24'}
-            roughness={0.55}
-            flatShading
-          />
-        </mesh>
-      ))}
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial roughness={0.55} flatShading />
+        </instancedMesh>
+      )}
       {hovered && (
-        <Html position={[0, 5.4, 0]} center>
+        <Html className="mp-world-tag" position={[0, 5.4, 0]} center>
           <div className="mp-hover-tag">
             {coaster.project} ({coaster.active ? `${coaster.sessions7d} runs` : 'Parked'})
           </div>
@@ -679,7 +699,7 @@ function PowerPlant({
         </mesh>
       ))}
       {hovered && (
-        <Html position={[0, 5.2, 0]} center>
+        <Html className="mp-world-tag" position={[0, 5.2, 0]} center>
           <div className="mp-hover-tag">Power Plant ({load.toFixed(0)}%)</div>
         </Html>
       )}
@@ -696,6 +716,8 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   const [buildMode, setBuildMode] = useState(false);
   const [buildKind, setBuildKind] = useState<PropKind>('shop');
   const [showLabels, setShowLabels] = useState(false);
+  const [showPerf, setShowPerf] = useState(false);
+  const [perfStats, setPerfStats] = useState<ParkPerfStats | null>(null);
   const [planned, setPlanned] = useState<PlacedProp[]>(() => loadPlannedItems());
   const [visible, setVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible',
@@ -710,6 +732,17 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   const [scrubberPlaying, setScrubberPlaying] = useState<boolean>(false);
   const [nowAnchorMs] = useState<number>(() => Date.now());
   const [soundOn, setSoundOn] = useState<boolean>(false);
+
+  const rideAnglesRef = useRef<Record<string, number>>({});
+  const crowdStatsRef = useRef<CrowdStatsSink>({ crowdCount: 0, balloonCount: 0 });
+  const textures = useMemo(() => createParkTextures(), []);
+  const pathNetwork = useMemo(() => buildPathNetwork(), []);
+
+  useEffect(() => {
+    return () => {
+      disposeParkTextures(textures);
+    };
+  }, [textures]);
 
   const audioRef = useRef<ParkAudio | null>(null);
   if (!audioRef.current) {
@@ -846,6 +879,8 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
         setShowLabels((prev) => !prev);
       } else if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey) {
         handleToggleSound();
+      } else if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) {
+        setShowPerf((prev) => !prev);
       } else if (e.key === ' ' && target?.tagName !== 'BUTTON') {
         e.preventDefault();
         handleToggleScrubberPlay();
@@ -871,6 +906,85 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
   const atmosphere = useMemo(
     () => computeAtmosphere(hour, snapshot.grid.brownout),
     [hour, snapshot.grid.brownout],
+  );
+
+  const flatRides = useMemo(
+    () =>
+      buildFlatRides({
+        sessions,
+        now: dayOffset === 0 ? nowAnchorMs : targetMs,
+        districts: snapshot.districts,
+        coasters: snapshot.coasters,
+        enclosures: snapshot.zoo.enclosures,
+        pathNetwork,
+      }),
+    [
+      dayOffset,
+      nowAnchorMs,
+      pathNetwork,
+      sessions,
+      snapshot.coasters,
+      snapshot.districts,
+      snapshot.zoo.enclosures,
+      targetMs,
+    ],
+  );
+
+  const parkLayout = useMemo(
+    () =>
+      buildParkLayout({
+        districts: snapshot.districts,
+        coasters: snapshot.coasters,
+        enclosures: snapshot.zoo.enclosures,
+        flatRides,
+        pathNetwork,
+      }),
+    [flatRides, pathNetwork, snapshot.coasters, snapshot.districts, snapshot.zoo.enclosures],
+  );
+
+  const crowdPlan = useMemo(() => {
+    const freshShopRatio =
+      snapshot.totals.shops > 0
+        ? (snapshot.totals.shops - snapshot.totals.dustyShops) / snapshot.totals.shops
+        : 1;
+    return buildCrowdAgents({
+      visitors: snapshot.visitors,
+      flatRides,
+      happyEnclosures: snapshot.zoo.happyEnclosures,
+      freshShopRatio,
+    });
+  }, [
+    flatRides,
+    snapshot.totals.dustyShops,
+    snapshot.totals.shops,
+    snapshot.visitors,
+    snapshot.zoo.happyEnclosures,
+  ]);
+
+  const parkRating = useMemo(
+    () =>
+      computeParkRating({
+        activeCoasters: snapshot.totals.activeCoasters,
+        totalCoasters: snapshot.totals.totalCoasters,
+        totalShops: snapshot.totals.shops,
+        dustyShops: snapshot.totals.dustyShops,
+        happyEnclosures: snapshot.zoo.happyEnclosures,
+        totalEnclosures: snapshot.zoo.enclosures.length,
+        activeFlatRides: flatRides.filter((r) => r.active).length,
+        placedProps: planned.length,
+        brownout: snapshot.grid.brownout,
+      }),
+    [
+      flatRides,
+      planned.length,
+      snapshot.grid.brownout,
+      snapshot.totals.activeCoasters,
+      snapshot.totals.dustyShops,
+      snapshot.totals.shops,
+      snapshot.totals.totalCoasters,
+      snapshot.zoo.enclosures.length,
+      snapshot.zoo.happyEnclosures,
+    ],
   );
 
   const districtMap = useMemo(() => {
@@ -935,6 +1049,19 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
     },
     [handleSelectEntity, snapshot.zoo.enclosures],
   );
+
+  const handleSelectRide = useCallback(
+    (rideId: string) => {
+      const ride = flatRides.find((r) => r.id === rideId);
+      if (ride) handleSelectEntity({ kind: 'ride', data: ride });
+    },
+    [flatRides, handleSelectEntity],
+  );
+
+  const handlePerfSample = useCallback((stats: ParkPerfStats) => {
+    setPerfStats({ ...stats });
+  }, []);
+
   const loadClass = snapshot.grid.brownout
     ? 'mp-grid-bar-fill--brownout'
     : snapshot.grid.load >= 80
@@ -963,7 +1090,23 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
         >
           ● {availableCoins} coins
         </span>
+        <span
+          className="mp-rating-chip"
+          title="Park Rating (0-999): coasters, fresh shops, happy zoo, active flat rides, scenery"
+        >
+          ★ {parkRating}
+        </span>
       </div>
+
+      {/* Perf pill (toggle with P) */}
+      {showPerf && perfStats && (
+        <div className="mp-perf-pill">
+          <span>{perfStats.fps} fps</span>
+          <span>{perfStats.drawCalls} calls</span>
+          <span>{(perfStats.triangles / 1000).toFixed(1)}k tris</span>
+          <span>{perfStats.crowdCount} guests</span>
+        </div>
+      )}
 
       {/* Top-right Grid Load HUD */}
       <div className="mp-hud-top-right">
@@ -996,9 +1139,11 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
                   ? selected.data.name
                   : selected.kind === 'coaster'
                     ? selected.data.project
-                    : selected.kind === 'enclosure'
+                    : selected.kind === 'ride'
                       ? selected.data.label
-                      : 'Token Power Plant'}
+                      : selected.kind === 'enclosure'
+                        ? selected.data.label
+                        : 'Token Power Plant'}
               </h3>
             </div>
             <button className="mp-btn" type="button" onClick={() => setSelected(null)}>
@@ -1031,6 +1176,26 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
               <dd>${selected.data.cost7d.toFixed(2)}</dd>
               <dt>Cars</dt>
               <dd>{selected.data.cars}</dd>
+            </dl>
+          )}
+          {selected.kind === 'ride' && (
+            <dl className="mp-inspector-dl mp-inspector-ride">
+              <dt>Source Tool</dt>
+              <dd>{selected.data.source}</dd>
+              <dt>Sessions (7d)</dt>
+              <dd>{selected.data.sessions7d}</dd>
+              <dt>Tokens (7d)</dt>
+              <dd>{selected.data.tokens7d.toLocaleString()}</dd>
+              <dt>Queue</dt>
+              <dd>{selected.data.queueCount}</dd>
+              <dt>Status</dt>
+              <dd
+                className={
+                  selected.data.active ? 'mp-inspector-status--active' : 'mp-inspector-status--idle'
+                }
+              >
+                {selected.data.active ? 'Running' : 'Idle'}
+              </dd>
             </dl>
           )}
           {selected.kind === 'enclosure' && (
@@ -1115,7 +1280,8 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
               })}
           </div>
           <div className="mp-hints">
-            WASD pan · Q/E rotate · 1-4 views · B build · L labels · M sound · Right-click refund
+            WASD pan · Q/E rotate · 1-4 views · B build · L labels · M sound · P perf · Right-click
+            refund
           </div>
         </div>
       </div>
@@ -1132,48 +1298,21 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
         <Canvas
           shadows
           frameloop={visible ? 'always' : 'never'}
-          camera={{ position: [34, 30, 34], fov: 40, near: 0.5, far: 240 }}
+          camera={{ position: [37, 33, 37], fov: 40, near: 0.5, far: 240 }}
         >
           <color attach="background" args={[atmosphere.skyColor]} />
-          <fog attach="fog" args={[atmosphere.fogColor, 65, 175]} />
-
-          <ambientLight intensity={atmosphere.ambientIntensity} />
-          <directionalLight
-            position={[
-              atmosphere.sunPosition[0],
-              atmosphere.sunPosition[1],
-              atmosphere.sunPosition[2],
-            ]}
-            intensity={atmosphere.sunIntensity}
-            castShadow
-            shadow-mapSize={[1024, 1024]}
-            shadow-camera-left={-40}
-            shadow-camera-right={40}
-            shadow-camera-top={40}
-            shadow-camera-bottom={-40}
-          />
-
-          {atmosphere.nightFactor > 0.25 && (
-            <pointLight
-              position={[0, 6, 0]}
-              intensity={atmosphere.nightFactor * 14}
-              distance={26}
-              color="#fde68a"
-            />
-          )}
+          <LightingRig atmosphere={atmosphere} />
 
           <ParkCameraRig presetTarget={presetTarget} onPresetSettled={handlePresetSettled} />
 
-          {/* Ground */}
-          <mesh
-            rotation={[-Math.PI / 2, 0, 0]}
-            position={[0, 0, 0]}
-            receiveShadow
-            onClick={handleGroundClick}
-          >
-            <planeGeometry args={[120, 120]} />
-            <meshStandardMaterial color="#7ec850" roughness={0.95} flatShading />
-          </mesh>
+          {/* Textured terrain, cobble paths, kerbs, trees, hedges, flowerbeds, lamps, benches, bins, kiosks */}
+          <ParkSceneryInstanced
+            layout={parkLayout}
+            network={pathNetwork}
+            lampEmissive={atmosphere.lampEmissive}
+            textures={textures}
+            onGroundClick={handleGroundClick}
+          />
 
           {/* Central Plaza */}
           <mesh position={[0, 0.05, 0]} receiveShadow>
@@ -1222,6 +1361,17 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
             );
           })}
 
+          {/* Flat rides */}
+          <FlatRidesLayer
+            rides={flatRides}
+            hoveredId={hoveredId}
+            lampEmissive={atmosphere.lampEmissive}
+            textures={textures}
+            statsRef={rideAnglesRef}
+            onHover={setHoveredId}
+            onSelectRide={handleSelectRide}
+          />
+
           {/* Rollercoasters */}
           {snapshot.coasters.map((coaster) => (
             <CoasterRide
@@ -1259,6 +1409,18 @@ export default function MeowPark({ sessions }: { sessions: Session[] }) {
             placed={planned}
             onRemove={handleRemovePlanned}
             showLabels={showLabels}
+            legacyLayers={false}
+          />
+
+          {/* Instanced crowd and balloons */}
+          <CrowdLayer plan={crowdPlan} network={pathNetwork} statsRef={crowdStatsRef} />
+
+          {/* QA and perf stats bridge */}
+          <ParkStatsBridge
+            rideAnglesRef={rideAnglesRef}
+            crowdStatsRef={crowdStatsRef}
+            sceneryInstances={parkLayout.totalInstances}
+            onSample={showPerf ? handlePerfSample : undefined}
           />
         </Canvas>
       </ParkCanvasBoundary>

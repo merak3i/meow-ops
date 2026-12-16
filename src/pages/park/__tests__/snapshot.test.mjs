@@ -83,7 +83,7 @@ test('demo-park-roster.json validates cleanly', () => {
   assert.ok(validated, 'demo roster must be valid');
   assert.equal(validated.districts.length, 4);
   assert.equal(validated.shops.length, 9);
-  assert.equal(validated.budgetUsdPerWeek, 220);
+  assert.equal(validated.budgetUsdPerWeek, 300);
 });
 
 test('coasters are capped at 8, ordered by most active first', () => {

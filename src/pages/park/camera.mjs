@@ -3,7 +3,7 @@ export const CAMERA_PRESETS = Object.freeze([
     id: 'plaza',
     label: 'Plaza',
     hotkey: '1',
-    position: Object.freeze([34, 30, 34]),
+    position: Object.freeze([37, 33, 37]),
     target: Object.freeze([0, 0, 0]),
   }),
   Object.freeze({
@@ -17,8 +17,8 @@ export const CAMERA_PRESETS = Object.freeze([
     id: 'coasters',
     label: 'Coasters',
     hotkey: '3',
-    position: Object.freeze([18, 22, -38]),
-    target: Object.freeze([0, 2, -24]),
+    position: Object.freeze([24, 19, -42]),
+    target: Object.freeze([-2, 3, -24]),
   }),
   Object.freeze({
     id: 'power',

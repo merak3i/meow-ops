@@ -27,6 +27,8 @@ export interface ParkSceneryProps {
   placed: PlacedProp[];
   onRemove: (id: string) => void;
   showLabels?: boolean;
+  /** Render the chunk-2 cobblestone paths and path visitors (superseded by the instanced layers). */
+  legacyLayers?: boolean;
 }
 
 const SOURCE_COLORS: Readonly<Record<Session['source'], string>> = {
@@ -77,7 +79,7 @@ function DistrictTotem({ district, showLabels }: { district: ParkDistrict; showL
         />
       </mesh>
       {showLabels && (
-        <Html position={[0, 2.55, 0]} center>
+        <Html className="mp-world-tag" position={[0, 2.55, 0]} center>
           <div className="mp-label-pill">{district.name}</div>
         </Html>
       )}
@@ -217,7 +219,7 @@ function PlacedPropMesh({ item, onRemove }: { item: PlacedProp; onRemove: (id: s
       )}
 
       {hovered && (
-        <Html position={[0, 2.35, 0]} center>
+        <Html className="mp-world-tag" position={[0, 2.35, 0]} center>
           <div className="mp-hover-tag">
             {item.label}
             {item.cost > 0 ? ` (${item.cost}c)` : ''} · Right-click to refund
@@ -311,18 +313,19 @@ export default function ParkScenery({
   placed,
   onRemove,
   showLabels = false,
+  legacyLayers = true,
 }: ParkSceneryProps) {
   const network = useMemo(() => buildPathNetwork(), []);
 
   return (
     <group>
-      <CobblestonePaths network={network} />
+      {legacyLayers && <CobblestonePaths network={network} />}
 
       {districts.map((district) => (
         <DistrictTotem key={district.id} district={district} showLabels={showLabels} />
       ))}
 
-      <PathVisitors visitors={visitors} network={network} />
+      {legacyLayers && <PathVisitors visitors={visitors} network={network} />}
 
       {placed.map((item) => (
         <PlacedPropMesh key={item.id} item={item} onRemove={onRemove} />

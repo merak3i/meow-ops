@@ -12,7 +12,7 @@ const approvedFixtureHashes = Object.freeze({
   'demo-sessions.json': 'a51da8adc70fd62f97b2c7235c70799fd990d3950cc8a8fadf93628697ff15eb',
   'demo-cost-summary.json': 'fe8a61aacfe2e750a71a8dae90b41306f0ffb043349bc3513a956e1acd880a35',
   'demo-superadmin-usage.json': '37d0b656748c378a7d96a1982293d6e645c9849e22a4387c983766ae670e9763',
-  'demo-park-roster.json': 'dcec8a7e689f49c5b9b70125610a0b167a6e800eea887b467dff941aabc84f09',
+  'demo-park-roster.json': '44a5665c72febedd78a43330c810f31c5888d7f7fca5a8fc955911714283a68e',
 });
 const forbiddenKeys = new Set(['cwd', 'rawref', 'sessiontitle', 'firstusermessage', 'transcript', 'prompt', 'authorization', 'cookie', 'password', 'apikey', 'secret']);
 const allowedKeys = new Set([

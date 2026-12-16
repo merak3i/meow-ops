@@ -15,6 +15,13 @@ export interface Atmosphere {
   readonly sunPosition: readonly [number, number, number];
   readonly nightFactor: number;
   readonly lampEmissive: number;
+  readonly hemiSky: string;
+  readonly hemiGround: string;
+  readonly hemiIntensity: number;
+  readonly sunColor: string;
+  readonly exposure: number;
+  readonly fogNear: number;
+  readonly fogFar: number;
 }
 
 export const DAY_PRESETS: readonly DayPresetSpec[];
