@@ -83,6 +83,7 @@ test('demo-park-roster.json validates cleanly', () => {
   assert.ok(validated, 'demo roster must be valid');
   assert.equal(validated.districts.length, 4);
   assert.equal(validated.shops.length, 9);
+  assert.equal(validated.budgetUsdPerWeek, 220);
 });
 
 test('coasters are capped at 8, ordered by most active first', () => {
@@ -193,4 +194,103 @@ test('buildParkSnapshot is completely deterministic', () => {
   const first = buildParkSnapshot({ sessions, roster, now: NOW_MS });
   const second = buildParkSnapshot({ sessions, roster, now: NOW_MS });
   assert.deepEqual(first, second);
+});
+
+test('coasters sit on radius 21 with a palette color and a track style', () => {
+  const sessions = [];
+  for (let p = 0; p < 12; p++) {
+    for (let i = 0; i < p + 1; i++) {
+      sessions.push(
+        makeSession({
+          session_id: `p${p}-s${i}`,
+          project: `proj-${String(p).padStart(2, '0')}`,
+          total_tokens: 5000,
+        }),
+      );
+    }
+  }
+  const snap = buildParkSnapshot({ sessions, roster: null, now: NOW_MS });
+  const validStyles = new Set(['figure8', 'camelback', 'spiral']);
+  for (const c of snap.coasters) {
+    const dist = Math.hypot(c.x, c.z);
+    assert.ok(Math.abs(dist - 27) < 0.05, `expected ring radius 27, got ${dist}`);
+    assert.ok(validStyles.has(c.style), `unexpected style ${c.style}`);
+    assert.match(c.color, /^#[0-9a-f]{6}$/);
+  }
+});
+
+test('visitors fall back to 7d sessions when 24h is sparse and clamp to 8..40', () => {
+  const sparseSessions = [];
+  for (let i = 0; i < 12; i++) {
+    sparseSessions.push(
+      makeSession({
+        session_id: `w-${i}`,
+        source: i % 2 === 0 ? 'claude' : 'codex',
+        started_at: '2026-12-13T10:00:00Z',
+        ended_at: '2026-12-13T10:30:00Z',
+      }),
+    );
+  }
+  const snap = buildParkSnapshot({ sessions: sparseSessions, roster: null, now: NOW_MS });
+  assert.equal(snap.totals.visitors, 12);
+
+  const emptySnap = buildParkSnapshot({ sessions: [], roster: null, now: NOW_MS });
+  assert.equal(emptySnap.totals.visitors, 8);
+});
+
+test('coins include happyEnclosures * 8 bonus', () => {
+  const sessions = [
+    makeSession({ session_id: 'b1', cat_type: 'builder', total_tokens: 5000 }),
+    makeSession({ session_id: 'b2', cat_type: 'builder', total_tokens: 5000 }),
+    makeSession({ session_id: 'b3', cat_type: 'builder', total_tokens: 5000 }),
+  ];
+  const snap = buildParkSnapshot({ sessions, roster: null, now: NOW_MS });
+  // 1 active coaster (10) + 0 shops (0) + 1 happy enclosure (8) = 18
+  assert.equal(snap.totals.happyEnclosures, 1);
+  assert.equal(snap.totals.coins, 18);
+});
+
+test('MP-010: coaster footprints never intersect any zoo enclosure or district rect (1..8 coasters)', () => {
+  const raw = JSON.parse(readFileSync(DEMO_ROSTER_PATH, 'utf8'));
+  const roster = validateRoster(raw);
+  assert.ok(roster);
+
+  function circleIntersectsRect(cx, cz, cr, rx, rz, rw, rd) {
+    const nearestX = Math.max(rx - rw / 2, Math.min(cx, rx + rw / 2));
+    const nearestZ = Math.max(rz - rd / 2, Math.min(cz, rz + rd / 2));
+    return Math.hypot(cx - nearestX, cz - nearestZ) < cr;
+  }
+
+  for (let count = 1; count <= 8; count++) {
+    const sessions = [];
+    for (let i = 0; i < count; i++) {
+      sessions.push(
+        makeSession({
+          session_id: `c-${count}-${i}`,
+          project: `coaster-proj-${i}`,
+          total_tokens: 15000 + i * 1000,
+        }),
+      );
+    }
+    const snap = buildParkSnapshot({ sessions, roster, now: NOW_MS });
+    assert.equal(snap.coasters.length, count);
+
+    for (const c of snap.coasters) {
+      const footprintR = c.radius + 0.5;
+      for (const d of snap.districts) {
+        assert.equal(
+          circleIntersectsRect(c.x, c.z, footprintR, d.x, d.z, d.w, d.d),
+          false,
+          `count=${count} coaster ${c.project} overlaps district ${d.id}`,
+        );
+      }
+      for (const enc of snap.zoo.enclosures) {
+        assert.equal(
+          circleIntersectsRect(c.x, c.z, footprintR, enc.x, enc.z, enc.w, enc.d),
+          false,
+          `count=${count} coaster ${c.project} overlaps zoo enclosure ${enc.catType}`,
+        );
+      }
+    }
+  }
 });

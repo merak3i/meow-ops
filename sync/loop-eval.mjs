@@ -31,6 +31,7 @@ const ALLOWED_TRACKED_DATA = new Set([
   'public/data/demo-cost-summary.json',
   'public/data/demo-sessions.json',
   'public/data/demo-superadmin-usage.json',
+  'public/data/demo-park-roster.json',
 ]);
 
 const FORBIDDEN_SESSION_KEYS = ['"cwd"', '"session_title"', '"first_user_message"'];

@@ -1,11 +1,15 @@
+import { buildZoo } from './zoo.mjs';
+
 const DAY_MS = 86_400_000;
 const SEVEN_DAYS_MS = 7 * DAY_MS;
 const DUSTY_DAYS_MS = 14 * DAY_MS;
 const MAX_COASTERS = 8;
-const DEFAULT_BUDGET_USD = 50;
+const DEFAULT_BUDGET_USD = 220;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{5})?$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VALID_SOURCES = ['claude', 'codex', 'cursor', 'aider', 'antigravity', 'hermes'];
+const COASTER_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#38bdf8', '#a855f7'];
+const COASTER_STYLES = ['figure8', 'camelback', 'spiral'];
 
 function hashString(str) {
   let h = 2166136261;
@@ -230,11 +234,15 @@ function buildCoasters(sessions, nowMs) {
     )
     .slice(0, MAX_COASTERS);
 
-  const ringRadius = 26;
+  // North, east and west arc only: the south sector belongs to the Zoo Quarter (MP-010).
+  const ringRadius = 27;
+  const startAngle = -Math.PI * 0.96;
+  const endAngle = -Math.PI * 0.04;
   const count = ranked.length;
 
   return ranked.map((item, idx) => {
-    const angle = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 4;
+    const t = count <= 1 ? 0.5 : idx / (count - 1);
+    const angle = startAngle + t * (endAngle - startAngle);
     const x = Math.cos(angle) * ringRadius;
     const z = Math.sin(angle) * ringRadius;
     const active = item.sessions7d > 0;
@@ -243,7 +251,9 @@ function buildCoasters(sessions, nowMs) {
       ? Number(clamp(0.14 + Math.log10(Math.max(10, item.tokens7d)) * 0.06, 0.16, 0.65).toFixed(4))
       : 0;
     const seed = hashString(item.project);
-    const radius = Number((4.4 + ((seed % 100) / 100) * 1.4).toFixed(3));
+    const radius = Number((3.6 + ((seed % 100) / 100) * 1.0).toFixed(3));
+    const color = COASTER_COLORS[seed % COASTER_COLORS.length];
+    const style = COASTER_STYLES[Math.floor(seed / COASTER_COLORS.length) % COASTER_STYLES.length];
 
     return {
       project: item.project,
@@ -257,25 +267,32 @@ function buildCoasters(sessions, nowMs) {
       z: Number(z.toFixed(3)),
       radius,
       seed,
+      color,
+      style,
     };
   });
 }
 
-function buildVisitors(sessions, nowMs) {
-  const dayCutoff = nowMs - DAY_MS;
+function collectVisitorCounts(sessions, cutoffMs, nowMs) {
   const counts = new Map();
   let rawTotal = 0;
-
   for (const s of sessions) {
     if (!s || typeof s !== 'object') continue;
     const t = sessionTimeMs(s);
-    if (!Number.isFinite(t) || t < dayCutoff || t > nowMs + DAY_MS) continue;
+    if (!Number.isFinite(t) || t < cutoffMs || t > nowMs + DAY_MS) continue;
     const src = VALID_SOURCES.includes(s.source) ? s.source : 'claude';
     counts.set(src, (counts.get(src) || 0) + 1);
     rawTotal += 1;
   }
+  return { counts, rawTotal };
+}
 
-  const targetTotal = clamp(rawTotal, 3, 40);
+function buildVisitors(sessions, nowMs) {
+  const dayRes = collectVisitorCounts(sessions, nowMs - DAY_MS, nowMs);
+  const { counts, rawTotal } =
+    dayRes.rawTotal >= 8 ? dayRes : collectVisitorCounts(sessions, nowMs - SEVEN_DAYS_MS, nowMs);
+
+  const targetTotal = clamp(rawTotal, 8, 40);
 
   if (rawTotal === 0) {
     return [{ source: 'claude', count: targetTotal }];
@@ -286,7 +303,7 @@ function buildVisitors(sessions, nowMs) {
     raw: counts.get(src) || 0,
   }));
 
-  if (rawTotal <= 40 && rawTotal >= 3) {
+  if (rawTotal <= 40 && rawTotal >= 8) {
     return entries.map((e) => ({ source: e.source, count: e.raw }));
   }
 
@@ -330,6 +347,7 @@ export function buildParkSnapshot({ sessions = [], roster = null, now = Date.now
   const districts = validRoster ? layoutDistricts(validRoster.districts) : [];
   const shops = validRoster ? layoutShops(validRoster.shops, districts, nowMs) : [];
   const coasters = buildCoasters(safeSessions, nowMs);
+  const zoo = buildZoo(safeSessions, nowMs);
 
   const weekCutoff = nowMs - SEVEN_DAYS_MS;
   let spend7d = 0;
@@ -349,12 +367,13 @@ export function buildParkSnapshot({ sessions = [], roster = null, now = Date.now
   const visitorCount = visitors.reduce((acc, v) => acc + v.count, 0);
   const dustyShops = shops.filter((s) => s.dusty).length;
   const activeCoasters = coasters.filter((c) => c.active).length;
-  const coins = activeCoasters * 10 + (shops.length - dustyShops) * 5;
+  const coins = activeCoasters * 10 + (shops.length - dustyShops) * 5 + zoo.happyEnclosures * 8;
 
   return {
     districts,
     shops,
     coasters,
+    zoo,
     grid: {
       spend7d,
       budget,
@@ -368,6 +387,7 @@ export function buildParkSnapshot({ sessions = [], roster = null, now = Date.now
       dustyShops,
       activeCoasters,
       totalCoasters: coasters.length,
+      happyEnclosures: zoo.happyEnclosures,
       visitors: visitorCount,
       coins,
     },

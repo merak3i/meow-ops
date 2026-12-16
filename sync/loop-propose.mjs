@@ -46,6 +46,7 @@ const DEMO_NEGATIONS = [
   '!public/data/demo-cost-summary.json',
   '!public/data/demo-sessions.json',
   '!public/data/demo-superadmin-usage.json',
+  '!public/data/demo-park-roster.json',
 ];
 
 function iso(value) {

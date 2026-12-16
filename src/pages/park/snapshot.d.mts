@@ -1,4 +1,5 @@
 import type { Session } from '@/types/session';
+import type { ParkZoo } from './zoo.mjs';
 
 export interface RosterDistrict {
   id: string;
@@ -42,6 +43,8 @@ export interface ParkShop {
   z: number;
 }
 
+export type CoasterStyle = 'figure8' | 'camelback' | 'spiral';
+
 export interface ParkCoaster {
   project: string;
   sessions7d: number;
@@ -54,6 +57,8 @@ export interface ParkCoaster {
   z: number;
   radius: number;
   seed: number;
+  color: string;
+  style: CoasterStyle;
 }
 
 export interface ParkGrid {
@@ -74,6 +79,7 @@ export interface ParkTotals {
   dustyShops: number;
   activeCoasters: number;
   totalCoasters: number;
+  happyEnclosures: number;
   visitors: number;
   coins: number;
 }
@@ -82,6 +88,7 @@ export interface ParkSnapshot {
   districts: ParkDistrict[];
   shops: ParkShop[];
   coasters: ParkCoaster[];
+  zoo: ParkZoo;
   grid: ParkGrid;
   visitors: ParkVisitorGroup[];
   totals: ParkTotals;
